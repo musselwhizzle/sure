@@ -55,6 +55,48 @@ class Account::ProviderImportAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  test "skips a row the user merged into another entry and returns that entry" do
+    survivor = @adapter.import_transaction(
+      external_id: "plaid_posted", amount: 24, currency: "USD",
+      date: Date.current, name: "Corner Cafe", source: "plaid"
+    )
+
+    # Merges are stored as an Array; older ones as a single Hash.
+    merge = { "merged_from_external_id" => "plaid_pending", "source" => "plaid" }
+    [ [ merge ], merge ].each do |stored|
+      survivor.transaction.update!(extra: { "manual_merge" => stored })
+      adapter = Account::ProviderImportAdapter.new(@account)
+
+      assert_no_difference "@account.entries.count" do
+        result = adapter.import_transaction(
+          external_id: "plaid_pending", amount: 20, currency: "USD",
+          date: Date.current, name: "Corner Cafe", source: "plaid"
+        )
+        assert_equal survivor, result
+      end
+      assert_equal [ "merged" ], adapter.skipped_entries.map { |skip| skip[:reason] }
+    end
+
+    assert_equal 24, survivor.reload.amount
+  end
+
+  test "imports a row whose id was merged under a different provider" do
+    survivor = @adapter.import_transaction(
+      external_id: "posted", amount: 24, currency: "USD",
+      date: Date.current, name: "Corner Cafe", source: "plaid"
+    )
+    survivor.transaction.update!(
+      extra: { "manual_merge" => [ { "merged_from_external_id" => "shared_id", "source" => "plaid" } ] }
+    )
+
+    assert_difference "@account.entries.count", 1 do
+      @adapter.import_transaction(
+        external_id: "shared_id", amount: 50, currency: "USD",
+        date: Date.current, name: "Bookstore", source: "simplefin"
+      )
+    end
+  end
+
   test "applies an explicit provider kind on a depository account" do
     entry = @adapter.import_transaction(
       external_id: "up_transfer_1",

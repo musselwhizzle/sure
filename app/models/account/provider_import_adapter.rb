@@ -54,6 +54,14 @@ class Account::ProviderImportAdapter
         raise ArgumentError, "Entry with external_id '#{external_id}' already exists with different entryable type: #{entry.entryable_type}"
       end
 
+      # The user merged this provider row into another entry, which destroyed its own
+      # entry. Providers keep serving (or we keep storing) the row, so importing it
+      # would undo the merge.
+      if entry.new_record? && (merged_into = entry_merged_from(external_id: external_id, source: source))
+        record_skip(merged_into, "merged")
+        return merged_into
+      end
+
       # Determine early whether the incoming transaction is pending — needed by both
       # the protection check (pending→booked bypass) and the auto-claim path below.
       incoming_pending = extra.is_a?(Hash) && Transaction.pending_extra?(extra.with_indifferent_access)
@@ -1125,6 +1133,29 @@ class Account::ProviderImportAdapter
     else
       nil # Let user categorize manually - default to nil for safety
     end
+  end
+
+  # Finds the entry the user merged this provider row into, if any.
+  # Transaction#merge_with_duplicate! records the merged row on the surviving
+  # transaction. Read once per adapter, as imports run once per provider row.
+  #
+  # @return [Entry, nil] The surviving entry
+  def entry_merged_from(external_id:, source:)
+    entry_id = merged_entry_ids[[ external_id.to_s, source.to_s ]]
+    account.entries.find_by(id: entry_id) if entry_id
+  end
+
+  def merged_entry_ids
+    @merged_entry_ids ||= account.entries
+      .joins("INNER JOIN transactions ON transactions.id = entries.entryable_id AND entries.entryable_type = 'Transaction'")
+      .where("transactions.extra ? 'manual_merge'")
+      .pluck("entries.id", Arel.sql("transactions.extra -> 'manual_merge'"))
+      .each_with_object({}) do |(entry_id, merges), ids|
+        # Older merges were stored as a single Hash instead of an Array.
+        Array.wrap(merges).each do |merge|
+          ids[[ merge["merged_from_external_id"].to_s, merge["source"].to_s ]] = entry_id
+        end
+      end
   end
 
   # Determines why an entry should be skipped during sync.
