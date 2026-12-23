@@ -88,6 +88,21 @@ class WiseEntry::ProcessorTest < ActiveSupport::TestCase
     assert_equal [ BigDecimal("-100"), "GBP" ], changed.reload.values_at(:amount, :currency)
   end
 
+  test "leaves the amount of the entry a person merged a row into" do
+    survivor = WiseEntry::Processor.new(build_transfer(id: 1010, target_account: 9999999, source_value: 24.0),
+                                        wise_account: @wise_account).process
+    survivor.mark_user_modified!
+    survivor.transaction.update!(extra: survivor.transaction.extra.merge(
+      "manual_merge" => [ { "merged_from_external_id" => "wise_transfer_1009", "source" => "wise" } ]
+    ))
+
+    assert_no_difference "@account.entries.count" do
+      WiseEntry::Processor.new(build_transfer(id: 1009, target_account: 9999999, source_value: 20.0),
+                               wise_account: @wise_account).process
+    end
+    assert_equal BigDecimal("24.0"), survivor.reload.amount
+  end
+
   # Wise ends top-ups in outgoing_payment_sent like payouts, so the status
   # says nothing about direction; with no recipient known, the markup on the
   # transfer's activity decides instead.

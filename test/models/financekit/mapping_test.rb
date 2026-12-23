@@ -104,6 +104,31 @@ class Financekit::MappingTest < ActiveSupport::TestCase
     assert_equal 1, @source.account.entries.count
   end
 
+  test "a pending record merged into its booked one stays merged without a conflict" do
+    events = financekit_events
+    booked = events.last.fetch("transaction")
+    pending = booked.merge("source_id" => SecureRandom.uuid, "status" => "pending", "amount" => money("10.00"))
+    pending.delete("posted_at")
+    events << { "kind" => "transaction_upsert", "transaction" => pending }
+
+    first = accept_and_apply(financekit_payload(events: events))
+    account = @source.account
+    pending_tx, booked_entry = [ pending, booked ].map do |record|
+      account.entries.find_by!(external_id: "financekit:#{@source.financekit_account_lineage_id}:#{record['source_id'].downcase}")
+    end.then { |p, b| [ p.transaction, b ] }
+    pending_tx.update!(extra: pending_tx.extra.merge(
+      "potential_posted_match" => { "entry_id" => booked_entry.id, "dismissed" => false }
+    ))
+    assert pending_tx.merge_with_duplicate!
+
+    second = accept_and_apply(financekit_payload(sequence: 2, predecessor_digest: first.payload_digest, events: events))
+
+    assert_equal [ booked_entry ], account.entries.reload.to_a
+    assert_equal 1, second.counts.fetch("settled")
+    # The merge marks the booked entry user-modified, which asks for review like any edit.
+    assert_equal [ booked["source_id"] ], @item.financekit_conflicts.map { |conflict| conflict.financekit_transaction.source_id }
+  end
+
   test "explicit tombstones retract only provider-owned entries and prevent resurrection" do
     first = accept_and_apply
     tombstone = {

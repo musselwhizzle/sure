@@ -171,6 +171,13 @@ class Financekit::Processor
         counts["review_required"] += 1
         return
       end
+      # The family merged this record into another entry, which deleted the one
+      # it had, so it has not reappeared and importing it would undo the merge.
+      if existed && identity.entry_id.nil? && identity.ledger_imported && merged_away?(mapping, record)
+        identity.save!
+        counts["settled"] += 1
+        return
+      end
       if identity.tombstoned_at || (existed && identity.entry_id.nil? && identity.ledger_imported)
         identity.update!(review_required: true)
         create_conflict!(mapping, identity, "source_reappeared")
@@ -267,6 +274,16 @@ class Financekit::Processor
       mapping.financekit_transactions.find_or_initialize_by(source_id: source_id).tap do |identity|
         identity.financekit_account = mapping
       end
+    end
+
+    # One adapter per account, so its merge lookup is read once per apply.
+    def merged_away?(mapping, record)
+      account = mapping.account
+      return false unless account
+
+      @merge_adapters ||= {}
+      adapter = @merge_adapters[account.id] ||= Account::ProviderImportAdapter.new(account)
+      adapter.merged?(external_id: transaction_external_id(mapping, record.fetch("source_id")), source: "financekit")
     end
 
     def transaction_external_id(mapping, source_id)

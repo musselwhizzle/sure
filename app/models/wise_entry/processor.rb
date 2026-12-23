@@ -250,6 +250,10 @@ class WiseEntry::Processor
     # person acted on (WiseItem::AmountCorrection).
     def import_entry(**attributes)
       entry = import_adapter.import_transaction(**attributes)
+      # A row the person merged into another entry returns that entry, whose
+      # amount is not this row's to correct.
+      return entry if import_adapter.merged?(external_id: attributes[:external_id], source: attributes[:source])
+
       WiseItem::AmountCorrection.apply(entry, amount: attributes[:amount], currency: attributes[:currency])
     end
 
