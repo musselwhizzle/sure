@@ -80,6 +80,25 @@ class Account::ProviderImportAdapterTest < ActiveSupport::TestCase
     assert_equal 24, survivor.reload.amount
   end
 
+  test "merged? reports only rows the user merged" do
+    survivor = @adapter.import_transaction(
+      external_id: "plaid_posted", amount: 24, currency: "USD",
+      date: Date.current, name: "Corner Cafe", source: "plaid"
+    )
+    survivor.transaction.update!(
+      extra: { "manual_merge" => [
+        { "merged_from_external_id" => "plaid_pending", "source" => "plaid" },
+        { "merged_from_external_id" => "no_source" }
+      ] }
+    )
+    adapter = Account::ProviderImportAdapter.new(@account)
+
+    assert adapter.merged?(external_id: "plaid_pending", source: "plaid")
+    assert adapter.merged?(external_id: "no_source", source: "plaid")
+    assert_not adapter.merged?(external_id: "plaid_pending", source: "simplefin")
+    assert_not adapter.merged?(external_id: "plaid_posted", source: "plaid")
+  end
+
   test "imports a row whose id was merged under a different provider" do
     survivor = @adapter.import_transaction(
       external_id: "posted", amount: 24, currency: "USD",

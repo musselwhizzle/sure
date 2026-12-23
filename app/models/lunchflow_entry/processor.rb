@@ -51,7 +51,8 @@ class LunchflowEntry::Processor
     end
 
     first_hold_import = unidentified_hold? &&
-      !account.entries.exists?(source: "lunchflow", external_id: external_id)
+      !account.entries.exists?(source: "lunchflow", external_id: external_id) &&
+      !import_adapter.merged?(external_id: external_id, source: "lunchflow")
 
     # Wrap import in error handling to catch validation and save errors
     entry = begin

@@ -14,6 +14,13 @@ class Account::ProviderImportAdapter
     @skipped_entries = []
   end
 
+  # Whether the user merged this provider row into another entry, so importing it
+  # would undo the merge. import_transaction checks this itself; it is public for
+  # processors that act on a row before importing it.
+  def merged?(external_id:, source:)
+    merged_entry_id(external_id: external_id, source: source).present?
+  end
+
   # Imports a transaction from a provider
   #
   # @param external_id [String] Unique identifier from the provider (e.g., "plaid_12345", "simplefin_abc")
@@ -1135,29 +1142,6 @@ class Account::ProviderImportAdapter
     end
   end
 
-  # Finds the entry the user merged this provider row into, if any.
-  # Transaction#merge_with_duplicate! records the merged row on the surviving
-  # transaction. Read once per adapter, as imports run once per provider row.
-  #
-  # @return [Entry, nil] The surviving entry
-  def entry_merged_from(external_id:, source:)
-    entry_id = merged_entry_ids[[ external_id.to_s, source.to_s ]]
-    account.entries.find_by(id: entry_id) if entry_id
-  end
-
-  def merged_entry_ids
-    @merged_entry_ids ||= account.entries
-      .joins("INNER JOIN transactions ON transactions.id = entries.entryable_id AND entries.entryable_type = 'Transaction'")
-      .where("transactions.extra ? 'manual_merge'")
-      .pluck("entries.id", Arel.sql("transactions.extra -> 'manual_merge'"))
-      .each_with_object({}) do |(entry_id, merges), ids|
-        # Older merges were stored as a single Hash instead of an Array.
-        Array.wrap(merges).each do |merge|
-          ids[[ merge["merged_from_external_id"].to_s, merge["source"].to_s ]] = entry_id
-        end
-      end
-  end
-
   # Determines why an entry should be skipped during sync.
   # Returns nil if entry should NOT be skipped.
   #
@@ -1218,6 +1202,34 @@ class Account::ProviderImportAdapter
   end
 
   private
+    # Finds the entry the user merged this provider row into, if any.
+    # Transaction#merge_with_duplicate! records the merged row on the surviving
+    # transaction. Read once per adapter, as imports run once per provider row.
+    #
+    # @return [Entry, nil] The surviving entry
+    def entry_merged_from(external_id:, source:)
+      entry_id = merged_entry_id(external_id: external_id, source: source)
+      account.entries.find_by(id: entry_id) if entry_id
+    end
+
+    # A merge recorded without a source matches the id under any provider.
+    def merged_entry_id(external_id:, source:)
+      merged_entry_ids[[ external_id.to_s, source.to_s ]] || merged_entry_ids[[ external_id.to_s, "" ]]
+    end
+
+    def merged_entry_ids
+      @merged_entry_ids ||= account.entries
+        .joins("INNER JOIN transactions ON transactions.id = entries.entryable_id AND entries.entryable_type = 'Transaction'")
+        .where("transactions.extra ? 'manual_merge'")
+        .pluck("entries.id", Arel.sql("transactions.extra -> 'manual_merge'"))
+        .each_with_object({}) do |(entry_id, merges), ids|
+          # Older merges were stored as a single Hash instead of an Array.
+          Array.wrap(merges).each do |merge|
+            ids[[ merge["merged_from_external_id"].to_s, merge["source"].to_s ]] = entry_id
+          end
+        end
+    end
+
     # Folds `holding` into `existing`, a row of another security on the same
     # date and currency, with the arithmetic of Holding#remap_security!'s
     # collision merge: quantities and amounts add, cost basis is the weighted

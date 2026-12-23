@@ -48,33 +48,13 @@ class EnableBankingAccount::Transactions::Processor
     shared_identifierless_external_ids =
       EnableBankingEntry::Processor.identifierless_external_ids_for(enable_banking_account.current_account)
 
-    # Pre-fetch external_ids that must not be re-imported.
+    # Pre-fetch external_ids that must not be re-imported. Rows the user merged
+    # into another entry are tracked by the shared adapter.
     # One query per category per sync; O(1) Set lookup per transaction — avoids N+1.
     excluded_ids = if enable_banking_account.current_account
       account_id = enable_banking_account.current_account.id
 
-      # 1. Manually merged: pending entries the user explicitly merged into a posted transaction.
-      #    Uses a lateral join to extract merged_from_external_id from the manual_merge JSON
-      #    (handles both Array current format and legacy Hash format via jsonb_typeof).
-      manually_merged_ids = Transaction.joins(:entry)
-                                       .where(entries: { account_id: account_id })
-                                       .where("transactions.extra ? 'manual_merge'")
-                                       .joins(
-                                         Arel.sql(<<~SQL.squish)
-                                           CROSS JOIN LATERAL jsonb_array_elements(
-                                             CASE jsonb_typeof(transactions.extra->'manual_merge')
-                                             WHEN 'array'  THEN transactions.extra->'manual_merge'
-                                             WHEN 'object' THEN jsonb_build_array(transactions.extra->'manual_merge')
-                                             ELSE '[]'::jsonb
-                                             END
-                                           ) AS merge_elem
-                                         SQL
-                                       )
-                                       .pluck(Arel.sql("merge_elem->>'merged_from_external_id'"))
-                                       .compact
-                                       .to_set
-
-      # 2. Auto-claimed: pending entries that were automatically matched to a booked transaction
+      # 1. Auto-claimed: pending entries that were automatically matched to a booked transaction
       #    by the amount/date heuristic. Their old external_ids are stored in
       #    extra["auto_claimed_pending_ids"] so they are not re-imported as new pending entries
       #    on subsequent syncs (the stored raw payload still contains the old pending data).
@@ -92,7 +72,7 @@ class EnableBankingAccount::Transactions::Processor
                                     .compact
                                     .to_set
 
-      # 3. Superseded: rows whose synthesised external_id was claimed by the same
+      # 2. Superseded: rows whose synthesised external_id was claimed by the same
       #    movement arriving later with an identifier the ASPSP had not yet
       #    assigned. The stored raw payload still holds the identifierless row, so
       #    without this it would be reimported as a separate transaction.
@@ -110,7 +90,7 @@ class EnableBankingAccount::Transactions::Processor
                                   .compact
                                   .to_set
 
-      manually_merged_ids | auto_claimed_ids | superseded_ids
+      auto_claimed_ids | superseded_ids
     else
       Set.new
     end
@@ -121,8 +101,8 @@ class EnableBankingAccount::Transactions::Processor
       begin
         ext_id = external_ids[index]
 
-        if ext_id && excluded_ids.include?(ext_id)
-          Rails.logger.info("EnableBankingAccount::Transactions::Processor - Skipping re-import of manually merged pending transaction: #{ext_id}")
+        if ext_id && (excluded_ids.include?(ext_id) || shared_adapter&.merged?(external_id: ext_id, source: "enable_banking"))
+          Rails.logger.info("EnableBankingAccount::Transactions::Processor - Skipping re-import of merged, claimed or superseded transaction: #{ext_id}")
           skipped_count += 1
           next
         end
