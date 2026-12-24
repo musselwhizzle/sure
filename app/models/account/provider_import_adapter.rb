@@ -14,8 +14,7 @@ class Account::ProviderImportAdapter
     @skipped_entries = []
   end
 
-  # Whether the user merged this provider row into another entry, so importing it
-  # would undo the merge. import_transaction checks this itself; it is public for
+  # Whether the user merged this provider row into another entry. Public for
   # processors that act on a row before importing it.
   def merged?(external_id:, source:)
     merged_entry_id(external_id: external_id, source: source).present?
@@ -1202,11 +1201,7 @@ class Account::ProviderImportAdapter
   end
 
   private
-    # Finds the entry the user merged this provider row into, if any.
-    # Transaction#merge_with_duplicate! records the merged row on the surviving
-    # transaction. Read once per adapter, as imports run once per provider row.
-    #
-    # @return [Entry, nil] The surviving entry
+    # @return [Entry, nil] The entry the user merged this provider row into
     def entry_merged_from(external_id:, source:)
       entry_id = merged_entry_id(external_id: external_id, source: source)
       account.entries.find_by(id: entry_id) if entry_id
@@ -1217,6 +1212,8 @@ class Account::ProviderImportAdapter
       merged_entry_ids[[ external_id.to_s, source.to_s ]] || merged_entry_ids[[ external_id.to_s, "" ]]
     end
 
+    # Merges recorded by Transaction#merge_with_duplicate!, loaded once per adapter
+    # so each row's check doesn't query.
     def merged_entry_ids
       @merged_entry_ids ||= account.entries
         .joins("INNER JOIN transactions ON transactions.id = entries.entryable_id AND entries.entryable_type = 'Transaction'")

@@ -246,15 +246,9 @@ class WiseEntry::Processor
       @import_adapter ||= Account::ProviderImportAdapter.new(account)
     end
 
-    # Imports through the adapter; Wise's amount also reaches an entry a
-    # person acted on (WiseItem::AmountCorrection).
+    # Wise's amount also reaches an entry a person acted on.
     def import_entry(**attributes)
-      entry = import_adapter.import_transaction(**attributes)
-      # A row the person merged into another entry returns that entry, whose
-      # amount is not this row's to correct.
-      return entry if import_adapter.merged?(external_id: attributes[:external_id], source: attributes[:source])
-
-      WiseItem::AmountCorrection.apply(entry, amount: attributes[:amount], currency: attributes[:currency])
+      WiseItem::AmountCorrection.import(import_adapter, **attributes)
     end
 
     def account
