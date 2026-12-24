@@ -166,6 +166,7 @@ en:
       user_modified: User modified
       import_locked: CSV import
       protected: Protected
+      merged: Merged into another transaction
     holdings:
       title: Holdings
       found: "Found: %{count}"

@@ -246,9 +246,11 @@ class WiseEntry::Processor
       @import_adapter ||= Account::ProviderImportAdapter.new(account)
     end
 
-    # Wise's amount also reaches an entry a person acted on.
+    # Imports through the adapter; Wise's amount also reaches an entry a
+    # person acted on (WiseItem::AmountCorrection).
     def import_entry(**attributes)
-      WiseItem::AmountCorrection.import(import_adapter, **attributes)
+      entry = import_adapter.import_transaction(**attributes)
+      WiseItem::AmountCorrection.apply(entry, amount: attributes[:amount], currency: attributes[:currency])
     end
 
     def account

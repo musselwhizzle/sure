@@ -46,26 +46,6 @@ class WiseItem::AmountCorrectionTest < ActiveSupport::TestCase
     end
   end
 
-  test "import corrects a merged row's own entry, but not the entry it was merged into" do
-    survivor = booked(user_modified: true)
-    survivor.entryable.update!(extra: { "manual_merge" => [
-      { "merged_from_external_id" => "wise_transfer_gone", "source" => "wise" },
-      { "merged_from_external_id" => "wise_transfer_back", "source" => "wise" }
-    ] })
-    # Re-created by a sync from before merged rows were skipped.
-    back = @account.entries.create!(external_id: "wise_transfer_back", source: "wise", amount: 100, currency: "EUR",
-                                    date: Date.current, name: "Payout", user_modified: true, entryable: Transaction.new)
-    adapter = Account::ProviderImportAdapter.new(@account)
-
-    [ "wise_transfer_gone", "wise_transfer_back" ].each do |external_id|
-      WiseItem::AmountCorrection.import(adapter, external_id: external_id, source: "wise", amount: BigDecimal("80"),
-                                                 currency: "EUR", date: Date.current, name: "Payout")
-    end
-
-    assert_equal BigDecimal("100"), survivor.reload.amount
-    assert_equal BigDecimal("80"), back.reload.amount
-  end
-
   private
 
     def booked(**attributes)

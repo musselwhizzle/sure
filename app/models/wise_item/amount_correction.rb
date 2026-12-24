@@ -19,18 +19,6 @@ module WiseItem::AmountCorrection
     entry
   end
 
-  # Imports a Wise row through adapter, then corrects the entry it reaches.
-  # Returns the entry.
-  def self.import(adapter, **attributes)
-    entry = adapter.import_transaction(**attributes)
-    # A row the person merged into another entry returns that entry, whose
-    # amount is not this row's to correct.
-    return entry if entry.external_id != attributes[:external_id] &&
-      adapter.merged?(external_id: attributes[:external_id], source: attributes[:source])
-
-    apply(entry, amount: attributes[:amount], currency: attributes[:currency])
-  end
-
   def self.correctable?(entry)
     transaction = entry.entryable
     return false unless transaction.is_a?(Transaction)

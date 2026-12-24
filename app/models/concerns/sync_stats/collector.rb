@@ -209,7 +209,8 @@ module SyncStats
 
     # Collects statistics about entries that were skipped during sync.
     # Skipped entries are those protected from sync overwrites (user-modified,
-    # import-locked, excluded, or converted to different types).
+    # import-locked, excluded, or converted to different types) and rows the
+    # user merged into another entry.
     #
     # @param sync [Sync] The sync record to update
     # @param skipped_entries [Array<Hash>] Array of skipped entry info with :id, :name, :reason, :account_name

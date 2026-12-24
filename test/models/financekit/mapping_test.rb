@@ -104,7 +104,7 @@ class Financekit::MappingTest < ActiveSupport::TestCase
     assert_equal 1, @source.account.entries.count
   end
 
-  test "a pending record merged into its booked one stays merged without a conflict" do
+  test "a pending record merged into its booked one stays merged and settled" do
     events = financekit_events
     booked = events.last.fetch("transaction")
     pending = booked.merge("source_id" => SecureRandom.uuid, "status" => "pending", "amount" => money("10.00"))
