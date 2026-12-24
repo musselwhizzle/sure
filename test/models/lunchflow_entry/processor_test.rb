@@ -469,6 +469,22 @@ class LunchflowEntry::ProcessorTest < ActiveSupport::TestCase
     assert_equal true, result.entryable.extra.dig("lunchflow", "pending")
   end
 
+  test "a hold the user merged into another entry is not imported or diagnosed again" do
+    hold_data = { id: "", accountId: 456, amount: -14.97, currency: "EUR", date: "2025-01-20",
+                  merchant: "474836xxxxxx6879 003015315475", description: "474836xxxxxx6879 003015315475", isPending: true }
+    hold = LunchflowEntry::Processor.new(hold_data, lunchflow_account: @lunchflow_account).process
+    posted = @account.entries.create!(external_id: "lunchflow_posted", source: "lunchflow", amount: 14.97, currency: "EUR",
+                                      date: Date.new(2025, 1, 21), name: "Corner Cafe", entryable: Transaction.new)
+    hold.transaction.update!(extra: hold.transaction.extra.merge(
+      "potential_posted_match" => { "entry_id" => posted.id, "dismissed" => false }
+    ))
+    assert hold.transaction.merge_with_duplicate!
+
+    assert_no_difference [ "@account.entries.count", "DebugLogEntry.count" ] do
+      assert_equal posted, LunchflowEntry::Processor.new(hold_data, lunchflow_account: @lunchflow_account).process
+    end
+  end
+
   test "claims pending hold when settled transaction arrives and skips re-importing the claimed hold on next sync" do
     # 1. Pending card hold arrives first with masked card number and inverted positive amount
     hold_data = {

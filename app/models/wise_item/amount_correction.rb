@@ -25,7 +25,8 @@ module WiseItem::AmountCorrection
     entry = adapter.import_transaction(**attributes)
     # A row the person merged into another entry returns that entry, whose
     # amount is not this row's to correct.
-    return entry if adapter.merged?(external_id: attributes[:external_id], source: attributes[:source])
+    return entry if entry.external_id != attributes[:external_id] &&
+      adapter.merged?(external_id: attributes[:external_id], source: attributes[:source])
 
     apply(entry, amount: attributes[:amount], currency: attributes[:currency])
   end
