@@ -213,6 +213,21 @@ class WiseActivity::ProcessorTest < ActiveSupport::TestCase
     assert old.user_modified?
   end
 
+  test "leaves the amount of the entry a person merged a row into" do
+    survivor = WiseActivity::Processor.new(build_interbalance("To <strong>Jar</strong>", amount: "24 EUR", resource_id: "5010"),
+                                           wise_account: @standard_account).process
+    survivor.mark_user_modified!
+    survivor.transaction.update!(extra: survivor.transaction.extra.merge(
+      "manual_merge" => [ { "merged_from_external_id" => "wise_interbalance_5009_outflow", "source" => "wise" } ]
+    ))
+
+    assert_no_difference "@standard_sure_account.entries.count" do
+      WiseActivity::Processor.new(build_interbalance("To <strong>Jar</strong>", amount: "20 EUR", resource_id: "5009"),
+                                  wise_account: @standard_account).process
+    end
+    assert_equal BigDecimal("24"), survivor.reload.amount
+  end
+
   test "conversion on the target STANDARD balance is an inflow in the target currency" do
     activity = build_interbalance("To <strong>EUR</strong>", amount: "1,234.56 EUR", resource_id: "8002",
                                   secondary: "900 GBP")
